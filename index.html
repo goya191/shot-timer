@@ -1,0 +1,985 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#141413">
+<title>Shot Timer</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<style>
+:root {
+  --bg: #141413; --panel: #1c1c1a; --line: #2c2c2a; --ink: #f1efe8; --dim: #9a988f;
+  --muted: #5f5e5a; --amber: #ef9f27; --coral: #e2643a; --green: #78b84a; --blue: #5b9bd5;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink);
+  font-family: Roboto, system-ui, -apple-system, "Segoe UI", sans-serif;
+  -webkit-user-select: none; user-select: none; overflow: hidden; -webkit-tap-highlight-color: transparent; }
+button { font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line);
+  border-radius: 12px; padding: 10px 16px; min-height: 48px; cursor: pointer; }
+button:active { transform: scale(0.97); }
+button.ghost { background: transparent; }
+button.danger { color: var(--coral); }
+#app { display: grid; grid-template-rows: auto 1fr auto; grid-template-columns: minmax(0, 1fr);
+  height: 100vh; height: 100dvh; padding: 12px 16px; gap: 12px; }
+
+header { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0; }
+header button { white-space: nowrap; flex: none; }
+#status { display: flex; align-items: center; gap: 10px; border-radius: 999px; padding: 8px 18px; min-height: 48px; flex: 0 1 auto; min-width: 0; }
+#statusText { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#status .dot { width: 12px; height: 12px; border-radius: 50%; background: var(--muted); flex: none; }
+#status[data-s="connected"] .dot { background: var(--green); }
+#status[data-s="connecting"] .dot, #status[data-s="reconnecting"] .dot { background: var(--amber); animation: pulse 1s infinite; }
+#status[data-s="sleeping"] .dot { background: var(--blue); }
+@keyframes pulse { 50% { opacity: 0.3; } }
+header .spacer { flex: 1; }
+.demo-only { display: none; }
+body.demo .demo-only { display: inline-flex; align-items: center; }
+
+main { display: grid; grid-template-columns: minmax(300px, 36%) minmax(0, 1fr); gap: 16px; min-height: 0; }
+#left { display: flex; flex-direction: column; min-height: 0; }
+#big { font-family: "Roboto Mono", ui-monospace, monospace; font-weight: 500; line-height: 0.95;
+  font-size: min(30vh, 12.5vw); font-variant-numeric: tabular-nums; letter-spacing: -0.03em; }
+#big.over { color: var(--coral); }
+#bigLabel { color: var(--dim); font-size: min(3.2vh, 22px); margin: 6px 0 12px 4px; min-height: 1.3em; }
+#bigLabel.good { color: var(--green); }
+#bigLabel.over { color: var(--coral); }
+.target { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; color: var(--dim); flex-wrap: wrap; }
+.target .step { width: 56px; font-size: 24px; padding: 0; }
+.target b { color: var(--ink); font-weight: 500; font-size: 20px; min-width: 64px; text-align: center; }
+#notesBtn { margin-left: auto; }
+#notesBtn[hidden] { display: none; }
+.tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: auto; }
+.tile { background: var(--panel); border-radius: 14px; padding: 10px 14px; }
+.tile span { display: block; color: var(--dim); font-size: 13px; }
+.tile b { display: block; font-weight: 500; font-size: min(5vh, 34px); font-variant-numeric: tabular-nums; }
+#graphWrap { position: relative; background: var(--panel); border-radius: 16px; min-height: 0; }
+#graph { position: absolute; inset: 0; width: 100%; height: 100%; }
+
+footer { display: flex; gap: 8px; overflow-x: auto; min-height: 56px; }
+footer::-webkit-scrollbar { display: none; }
+.chip { flex: none; text-align: left; padding: 8px 14px; line-height: 1.25; min-height: 56px; }
+.chip small { display: block; color: var(--dim); font-size: 12px; }
+.chip.pinned { border-color: var(--blue); }
+.chip.latest { border-color: var(--amber); }
+.emptyHist { color: var(--muted); align-self: center; padding-left: 4px; }
+
+@media (orientation: portrait) {
+  header .spacer { display: none; }
+  #status { flex: 1 1 100%; }
+  main { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }
+  #big { font-size: min(16vh, 30vw); }
+}
+
+dialog { background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 16px;
+  width: min(760px, 94vw); max-height: 90vh; padding: 0; -webkit-user-select: text; user-select: text; }
+dialog::backdrop { background: rgba(0,0,0,0.6); }
+.dlg-head { display: flex; align-items: center; gap: 10px; padding: 14px 18px; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--panel); z-index: 1; }
+.dlg-head h2 { margin: 0; font-size: 20px; font-weight: 500; flex: 1; }
+.dlg-body { padding: 8px 18px 18px; }
+fieldset { border: none; padding: 0; margin: 14px 0 0; }
+legend { color: var(--dim); font-size: 13px; padding: 0; margin-bottom: 6px; }
+.row { display: grid; grid-template-columns: 1fr 160px; align-items: center; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.row.wide { grid-template-columns: 1fr; }
+.row label { font-size: 15px; }
+.row small { display: block; color: var(--dim); font-size: 12px; }
+input[type=number], input[type=text], textarea { width: 100%; font: inherit; color: var(--ink); background: var(--bg);
+  border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; min-height: 44px; }
+textarea { min-height: 88px; resize: vertical; }
+input[type=checkbox] { width: 26px; height: 26px; justify-self: end; accent-color: var(--amber); }
+.btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.note { color: var(--dim); font-size: 13px; margin-top: 8px; }
+#diag { font-family: ui-monospace, monospace; font-size: 12px; color: var(--dim); white-space: pre-wrap; margin-top: 8px; }
+#toast { position: fixed; left: 50%; bottom: 84px; transform: translateX(-50%); background: #2c2c2a; color: var(--ink);
+  padding: 12px 18px; border-radius: 12px; font-size: 15px; opacity: 0; transition: opacity 0.25s; pointer-events: none; max-width: 90vw; z-index: 10; }
+#toast.show { opacity: 1; }
+
+/* Shot log */
+#logStats { color: var(--dim); font-size: 14px; margin: 8px 0 4px; }
+#logList { display: flex; flex-direction: column; }
+.logRow { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; text-align: left; background: transparent;
+  border: none; border-bottom: 1px solid var(--line); border-radius: 0; padding: 12px 4px; }
+.logRow .when { font-size: 15px; }
+.logRow .bean { color: var(--dim); font-size: 13px; }
+.logRow .nums { text-align: right; font-variant-numeric: tabular-nums; font-size: 15px; }
+.logRow .meta { text-align: right; color: var(--dim); font-size: 13px; }
+.stars { color: var(--amber); letter-spacing: 1px; }
+
+/* Shot detail */
+#sdSummary { font-size: 15px; color: var(--dim); margin: 10px 0 2px; }
+#sdSummary b { color: var(--ink); font-weight: 500; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 14px; margin-top: 12px; }
+.grid2 label, .full label { display: block; color: var(--dim); font-size: 13px; margin-bottom: 4px; }
+.full { margin-top: 12px; }
+#sdRatio { font-size: 15px; color: var(--ink); align-self: end; padding-bottom: 12px; }
+.rating { display: flex; gap: 6px; }
+.rating button { width: 52px; padding: 0; font-size: 22px; color: var(--muted); }
+.rating button[aria-pressed="true"] { color: var(--amber); border-color: var(--amber); }
+@media (max-width: 560px) { .grid2 { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <button id="status" data-s="disconnected" aria-live="polite"><span class="dot"></span><span id="statusText">Tap to connect</span></button>
+    <span class="spacer"></span>
+    <button id="demoShot" class="demo-only">Simulate shot</button>
+    <button id="demoFlush" class="demo-only ghost">Simulate flush</button>
+    <button id="logBtn" class="ghost">Shots</button>
+    <button id="fsBtn" class="ghost">Full screen</button>
+    <button id="setBtn" class="ghost">Settings</button>
+  </header>
+
+  <main>
+    <section id="left">
+      <div id="big">30</div>
+      <div id="bigLabel">ready</div>
+      <div class="target">
+        <span>Target</span>
+        <button id="tMinus" class="step" aria-label="Shorter target">&minus;</button>
+        <b id="tVal">30 s</b>
+        <button id="tPlus" class="step" aria-label="Longer target">+</button>
+        <button id="notesBtn" hidden>Add notes</button>
+      </div>
+      <div class="tiles">
+        <div class="tile"><span>Pressure</span><b id="vP">&ndash;</b></div>
+        <div class="tile"><span>Elapsed</span><b id="vE">&ndash;</b></div>
+        <div class="tile"><span>Preinfusion</span><b id="vPI">&ndash;</b></div>
+        <div class="tile"><span>Peak</span><b id="vPk">&ndash;</b></div>
+      </div>
+    </section>
+    <section id="graphWrap"><canvas id="graph" aria-label="Pressure graph"></canvas></section>
+  </main>
+
+  <footer id="history"></footer>
+</div>
+
+<!-- Shot log -->
+<dialog id="logDlg">
+  <div class="dlg-head"><h2>Shots</h2><button id="closeLog">Done</button></div>
+  <div class="dlg-body">
+    <div id="logStats"></div>
+    <div id="logList"></div>
+  </div>
+</dialog>
+
+<!-- One shot: notes and details -->
+<dialog id="shotDlg">
+  <div class="dlg-head"><h2 id="sdTitle">Shot</h2><button id="sdDone">Save</button></div>
+  <div class="dlg-body">
+    <div id="sdSummary"></div>
+    <div class="full"><label for="sdBean">Beans</label><input id="sdBean" type="text" placeholder="Ethiopia Guji, roasted Dec 2"></div>
+    <div class="grid2">
+      <div><label for="sdGrind">Grind</label><input id="sdGrind" type="text" placeholder="12"></div>
+      <div><label for="sdDose">Dose in (g)</label><input id="sdDose" type="number" inputmode="decimal" step="0.1" min="0" placeholder="18.0"></div>
+      <div><label for="sdYield">Yield out (g)</label><input id="sdYield" type="number" inputmode="decimal" step="0.1" min="0" placeholder="36.0"></div>
+      <div id="sdRatio">Ratio &ndash;</div>
+    </div>
+    <div class="full"><label>Taste</label>
+      <div class="rating" id="sdRating">
+        <button data-v="1" aria-label="1 star">&#9733;</button><button data-v="2" aria-label="2 stars">&#9733;</button>
+        <button data-v="3" aria-label="3 stars">&#9733;</button><button data-v="4" aria-label="4 stars">&#9733;</button>
+        <button data-v="5" aria-label="5 stars">&#9733;</button>
+      </div>
+    </div>
+    <div class="full"><label for="sdNotes">Notes</label><textarea id="sdNotes" placeholder="Sour finish, try finer"></textarea></div>
+    <div class="btns">
+      <button id="sdCompare">Compare on graph</button>
+      <button id="sdDelete" class="ghost danger">Delete shot</button>
+    </div>
+  </div>
+</dialog>
+
+<!-- Settings -->
+<dialog id="settings">
+  <div class="dlg-head"><h2>Settings</h2><button id="closeSet">Done</button></div>
+  <div class="dlg-body">
+    <fieldset>
+      <legend>Timer</legend>
+      <div class="row"><label for="c_target">Target shot time (s)</label><input id="c_target" type="number" min="5" max="120" step="1"></div>
+      <div class="row"><label for="c_graphLen">Graph length (s)<small>Extends automatically for long shots</small></label><input id="c_graphLen" type="number" min="20" max="120" step="5"></div>
+      <div class="row"><label for="c_pMax">Graph top (bar)</label><input id="c_pMax" type="number" min="6" max="16" step="1"></div>
+    </fieldset>
+    <fieldset>
+      <legend>Shot detection</legend>
+      <div class="row"><label for="c_startBar">Start above (bar)<small>Lower it if mid-lever preinfusion is weak</small></label><input id="c_startBar" type="number" min="0.1" max="5" step="0.1"></div>
+      <div class="row"><label for="c_startHoldMs">...for at least (ms)</label><input id="c_startHoldMs" type="number" min="0" max="2000" step="50"></div>
+      <div class="row"><label for="c_stopBar">Stop below (bar)</label><input id="c_stopBar" type="number" min="0.05" max="5" step="0.05"></div>
+      <div class="row"><label for="c_stopHoldMs">...for at least (ms)</label><input id="c_stopHoldMs" type="number" min="0" max="3000" step="50"></div>
+      <div class="row"><label for="c_piBar">Preinfusion ends above (bar)</label><input id="c_piBar" type="number" min="1" max="10" step="0.5"></div>
+      <div class="row"><label for="c_flushMinS">Ignore events shorter than (s)<small>Group flushes</small></label><input id="c_flushMinS" type="number" min="0" max="30" step="1"></div>
+      <div class="row"><label for="c_flushPeakBar">...or peaking below (bar)</label><input id="c_flushPeakBar" type="number" min="0" max="10" step="0.5"></div>
+    </fieldset>
+    <fieldset>
+      <legend>Bluetooth</legend>
+      <div class="row"><label for="c_showAll">Show all devices in the picker<small>Turn off once you know the sensor advertises service 0x0FFF</small></label><input id="c_showAll" type="checkbox"></div>
+      <div class="row"><label for="c_idleMin">Disconnect after idle (min)<small>Saves the sensor's battery; 0 = never</small></label><input id="c_idleMin" type="number" min="0" max="240" step="5"></div>
+      <div class="btns"><button id="disconnectBtn">Disconnect</button><button id="forgetBtn" class="ghost">Forget device</button></div>
+      <div id="diag"></div>
+    </fieldset>
+    <fieldset>
+      <legend>Your shot log</legend>
+      <div id="storageInfo" class="note"></div>
+      <div class="btns">
+        <button id="backupBtn">Back up (JSON)</button>
+        <button id="restoreBtn">Restore backup</button>
+        <button id="exportBtn">Export CSV</button>
+        <button id="clearBtn" class="ghost danger">Delete all shots</button>
+      </div>
+      <input id="restoreFile" type="file" accept=".json,application/json" hidden>
+    </fieldset>
+    <fieldset>
+      <legend>Demo</legend>
+      <div class="row"><label for="c_demo">Demo mode<small>Simulated sensor for testing without hardware</small></label><input id="c_demo" type="checkbox"></div>
+    </fieldset>
+  </div>
+</dialog>
+<div id="toast" role="status"></div>
+
+<script>
+'use strict';
+
+/* ---------- BOOKOO EM protocol (github.com/BooKooCode/OpenSource) ---------- */
+const UUID = {
+  svc:  '00000fff-0000-1000-8000-00805f9b34fb',
+  cmd:  '0000ff01-0000-1000-8000-00805f9b34fb',
+  data: '0000ff02-0000-1000-8000-00805f9b34fb',
+};
+const CMD_START = new Uint8Array([0x02, 0x0C, 0x01, 0x00, 0x00, 0x00, 0x0F]);
+const CMD_STOP  = new Uint8Array([0x02, 0x0C, 0x00, 0x00, 0x00, 0x00, 0x0E]);
+
+/* ---------- Storage ---------- */
+const store = {
+  get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { toast('Could not save: storage full or blocked'); return false; } },
+};
+const MAX_SHOTS = 500;
+const DEFAULTS = {
+  target: 30, graphLen: 45, pMax: 12,
+  startBar: 0.5, startHoldMs: 150, stopBar: 0.3, stopHoldMs: 300, piBar: 4,
+  flushMinS: 8, flushPeakBar: 3, maxShotS: 120,
+  showAll: true, idleMin: 30, demo: false,
+  lastBean: '', lastGrind: '', lastDose: '',
+};
+const cfg = Object.assign({}, DEFAULTS, store.get('st.cfg', {}));
+const saveCfg = () => store.set('st.cfg', cfg);
+let history = store.get('st.history', []);   // newest first
+const saveHistory = () => store.set('st.history', history);
+
+async function askPersistentStorage() {
+  try { if (navigator.storage && navigator.storage.persist) await navigator.storage.persist(); } catch (e) {}
+}
+
+/* ---------- Live state ---------- */
+const S = {
+  phase: 'idle', pressure: NaN, battery: NaN,
+  crossStart: null, crossStop: null, pre: [],
+  t0: 0, trace: [], peak: 0, piEnd: null,
+  lastPacketAt: 0, lastActivityAt: performance.now(), pktCount: 0, pktRate: 0, lastHex: '',
+  device: null, dataChar: null, cmdChar: null, connected: false, userStop: false, sleeping: false, retry: 0,
+  pinnedId: null, lastStartSent: 0, editing: null,
+};
+
+const $ = id => document.getElementById(id);
+const r1 = x => Math.round(x * 10) / 10;
+const now = () => performance.now();
+
+/* ---------- Packet parsing ---------- */
+function onPacket(ev) {
+  const dv = ev.target.value;
+  const t = now();
+  S.pktCount++;
+  S.lastPacketAt = t;
+  const bytes = new Uint8Array(dv.buffer, dv.byteOffset, dv.byteLength);
+  S.lastHex = Array.from(bytes, b => b.toString(16).padStart(2, '0')).join(' ');
+  if (dv.byteLength < 7 || dv.getUint8(0) !== 0x02 || dv.getUint8(1) !== 0x1B) return;
+  const p = dv.getUint16(4, false) / 100;   // bytes 5-6, big-endian, bar x 100
+  S.battery = dv.getUint8(6);
+  onPressure(p, t);
+}
+
+/* ---------- Shot detection ---------- */
+function onPressure(p, t) {
+  S.pressure = p;
+  if (p > cfg.stopBar) S.lastActivityAt = t;
+  if (S.phase === 'idle') {
+    S.pre.push([t, p]);
+    while (S.pre.length && t - S.pre[0][0] > 2000) S.pre.shift();
+    if (p > cfg.startBar) {
+      if (S.crossStart == null) S.crossStart = t;
+      if (t - S.crossStart >= cfg.startHoldMs) startShot();
+    } else {
+      S.crossStart = null;
+    }
+  } else {
+    addPoint(p, t);
+    if (p < cfg.stopBar) {
+      if (S.crossStop == null) S.crossStop = t;
+      if (t - S.crossStop >= cfg.stopHoldMs) endShot(S.crossStop);
+    } else {
+      S.crossStop = null;
+    }
+    if (S.phase === 'running' && (t - S.t0) / 1000 > cfg.maxShotS) endShot(t);
+  }
+}
+
+function startShot() {
+  S.phase = 'running';
+  S.t0 = S.crossStart;
+  S.trace = []; S.peak = 0; S.piEnd = null; S.crossStop = null;
+  for (const [t, p] of S.pre) if (t >= S.t0) addPoint(p, t);
+  S.pre = [];
+  if ($('shotDlg').open) closeShot(true);
+  renderHistory();
+}
+
+function addPoint(p, t) {
+  const ts = (t - S.t0) / 1000;
+  S.trace.push([ts, p]);
+  if (p > S.peak) S.peak = p;
+  if (S.piEnd == null && p > cfg.piBar) S.piEnd = ts;
+}
+
+function endShot(tEnd, aborted) {
+  const dur = (tEnd - S.t0) / 1000;
+  S.phase = 'idle'; S.crossStart = null; S.crossStop = null; S.pre = [];
+  const trace = S.trace.filter(pt => pt[0] <= dur + 0.3);
+  S.trace = [];
+  if (aborted) { toast('Connection lost mid-shot; that shot was not saved'); renderHistory(); return; }
+  if (dur < cfg.flushMinS || S.peak < cfg.flushPeakBar) {
+    toast('Flush ignored (' + dur.toFixed(1) + ' s, peak ' + S.peak.toFixed(1) + ' bar)');
+    renderHistory();
+    return;
+  }
+  const shot = {
+    id: Date.now(), at: new Date().toISOString(),
+    duration: r1(dur), peak: r1(S.peak), pi: S.piEnd == null ? r1(dur) : r1(S.piEnd),
+    target: cfg.target, trace: downsample(trace, 0.2),
+    bean: cfg.lastBean, grind: cfg.lastGrind, dose: cfg.lastDose, yield: '', rating: 0, notes: '',
+  };
+  history.unshift(shot);
+  if (history.length > MAX_SHOTS) history.length = MAX_SHOTS;
+  saveHistory();
+  if (history.length === 1) askPersistentStorage();
+  renderHistory();
+}
+
+function downsample(trace, step) {
+  const out = []; let next = 0;
+  for (const [t, p] of trace) if (t >= next) { out.push([Math.round(t * 100) / 100, Math.round(p * 100) / 100]); next = t + step - 1e-6; }
+  return out;
+}
+
+/* ---------- Bluetooth ---------- */
+async function connectNew() {
+  if (!navigator.bluetooth) {
+    toast('No Web Bluetooth here. Open this page in Chrome on Android, from an https:// or localhost address.');
+    return;
+  }
+  try {
+    setStatus('connecting', 'Pick your BOOKOO');
+    const opts = cfg.showAll
+      ? { acceptAllDevices: true, optionalServices: [UUID.svc] }
+      : { filters: [{ services: [UUID.svc] }], optionalServices: [UUID.svc] };
+    const dev = await navigator.bluetooth.requestDevice(opts);
+    S.userStop = false;
+    await attach(dev);
+  } catch (e) {
+    setStatus('disconnected');
+    if (e && e.name !== 'NotFoundError') toast('Connect failed: ' + (e.message || e));
+  }
+}
+
+async function attach(dev) {
+  S.device = dev;
+  store.set('st.deviceId', dev.id);
+  dev.ongattserverdisconnected = onDisconnected;
+  setStatus('connecting', 'Connecting to ' + (dev.name || 'sensor'));
+  const server = await dev.gatt.connect();
+  const svc = await server.getPrimaryService(UUID.svc);
+  S.dataChar = await svc.getCharacteristic(UUID.data);
+  S.cmdChar = await svc.getCharacteristic(UUID.cmd);
+  S.dataChar.oncharacteristicvaluechanged = onPacket;
+  await S.dataChar.startNotifications();
+  await sendCmd(CMD_START);
+  S.connected = true; S.retry = 0; S.lastActivityAt = now(); S.lastPacketAt = now();
+  setStatus('connected');
+  keepAwake();
+}
+
+async function sendCmd(bytes) {
+  const c = S.cmdChar;
+  if (!c) return;
+  try {
+    if (c.properties && c.properties.writeWithoutResponse && c.writeValueWithoutResponse) await c.writeValueWithoutResponse(bytes);
+    else if (c.writeValueWithResponse) await c.writeValueWithResponse(bytes);
+    else await c.writeValue(bytes);
+  } catch (e) {
+    try { await c.writeValue(bytes); } catch (e2) { console.warn('command write failed', e2); }
+  }
+  if (bytes === CMD_START) S.lastStartSent = now();
+}
+
+function onDisconnected() {
+  if (cfg.demo) return;
+  S.connected = false; S.dataChar = null; S.cmdChar = null;
+  if (S.phase === 'running') endShot(S.lastPacketAt || now(), true);
+  if (S.userStop) { setStatus(S.sleeping ? 'sleeping' : 'disconnected'); return; }
+  setStatus('reconnecting');
+  scheduleReconnect();
+}
+
+function scheduleReconnect() {
+  if (!S.device || S.userStop) return;
+  const delay = Math.min(30000, 1000 * Math.pow(2, Math.min(S.retry++, 5)));
+  setTimeout(async () => {
+    if (S.connected || S.userStop) return;
+    try { await attach(S.device); } catch (e) { setStatus('reconnecting'); scheduleReconnect(); }
+  }, delay);
+}
+
+async function disconnect(sleeping) {
+  S.userStop = true; S.sleeping = !!sleeping;
+  try { await sendCmd(CMD_STOP); } catch (e) {}
+  try { if (S.device && S.device.gatt.connected) S.device.gatt.disconnect(); } catch (e) {}
+  S.connected = false;
+  setStatus(sleeping ? 'sleeping' : 'disconnected');
+}
+
+async function reconnectKnown() {
+  S.userStop = false; S.sleeping = false; S.retry = 0;
+  try { await attach(S.device); } catch (e) { setStatus('reconnecting'); scheduleReconnect(); }
+}
+
+async function restoreDevice() {
+  if (!navigator.bluetooth || !navigator.bluetooth.getDevices) return;
+  const id = store.get('st.deviceId', null);
+  if (!id) return;
+  let devs = [];
+  try { devs = await navigator.bluetooth.getDevices(); } catch (e) { return; }
+  const dev = devs.find(d => d.id === id);
+  if (!dev) return;
+  S.device = dev; S.userStop = false;
+  setStatus('reconnecting', 'Looking for ' + (dev.name || 'sensor'));
+  if (dev.watchAdvertisements) {
+    const ac = new AbortController();
+    dev.addEventListener('advertisementreceived', async () => {
+      ac.abort();
+      try { await attach(dev); } catch (e) { scheduleReconnect(); }
+    }, { once: true });
+    try { await dev.watchAdvertisements({ signal: ac.signal }); }
+    catch (e) { try { await attach(dev); } catch (e2) { scheduleReconnect(); } }
+  } else {
+    try { await attach(dev); } catch (e) { scheduleReconnect(); }
+  }
+}
+
+/* Watchdog: packet rate, re-send Start if data stops, idle disconnect */
+setInterval(() => {
+  S.pktRate = S.pktCount; S.pktCount = 0;
+  const t = now();
+  if (S.connected && !cfg.demo) {
+    if (t - S.lastPacketAt > 3000 && t - S.lastStartSent > 5000) sendCmd(CMD_START);
+    if (cfg.idleMin > 0 && S.phase === 'idle' && t - S.lastActivityAt > cfg.idleMin * 60000) {
+      disconnect(true);
+      toast('Sensor asleep to save battery. Tap the status to wake it.');
+    }
+  }
+  if (S.connected) setStatus('connected');
+  updateDiag();
+}, 1000);
+
+/* ---------- Demo sensor ---------- */
+const demo = { timer: null, shotStart: null, profile: null, battery: 87 };
+function demoPacket(p) {
+  const raw = Math.max(0, Math.round(p * 100));
+  const b = new Uint8Array([0x02, 0x1B, 0, 0, (raw >> 8) & 0xff, raw & 0xff, demo.battery, 0, 0, 0]);
+  onPacket({ target: { value: new DataView(b.buffer) } });
+}
+function demoPressure(t) {
+  const pr = demo.profile;
+  if (!pr || t > pr.dur) return 0;
+  if (pr.flush) return 1.2 + 0.1 * Math.sin(t * 7);
+  if (t < 0.8) return pr.line * t / 0.8;
+  if (t < pr.pi) return pr.line + 0.08 * Math.sin(t * 3);
+  if (t < pr.pi + 2.6) return pr.line + (pr.peak - pr.line) * ((t - pr.pi) / 2.6);
+  return pr.peak - 0.035 * (t - pr.pi - 2.6) + 0.05 * Math.sin(t * 5);
+}
+function startDemo() {
+  if (demo.timer) return;
+  S.connected = true; S.userStop = false;
+  setStatus('connected');
+  demo.timer = setInterval(() => {
+    let p = 0;
+    if (demo.profile) {
+      const t = (now() - demo.shotStart) / 1000;
+      p = demoPressure(t);
+      if (t > demo.profile.dur + 1) demo.profile = null;
+    }
+    demoPacket(p + (p > 0 ? (Math.random() - 0.5) * 0.06 : 0));
+  }, 100);
+}
+function stopDemo() {
+  clearInterval(demo.timer); demo.timer = null; demo.profile = null;
+  S.connected = false; setStatus('disconnected');
+}
+function demoShot(flush) {
+  if (!cfg.demo) return;
+  demo.shotStart = now();
+  demo.profile = flush ? { flush: true, dur: 4 }
+    : { line: 2.4 + Math.random() * 0.6, pi: 5 + Math.random() * 3, peak: 8.8 + Math.random() * 0.6, dur: 25 + Math.random() * 8 };
+}
+
+/* ---------- Formatting ---------- */
+function setStatus(s, text) {
+  const el = $('status');
+  el.dataset.s = s;
+  let t = text;
+  if (!t) {
+    if (s === 'connected') {
+      const parts = [cfg.demo ? 'Demo sensor' : (S.device && S.device.name) || 'BOOKOO EM'];
+      parts.push(S.pktRate + ' Hz');
+      if (!isNaN(S.battery)) parts.push('battery ' + S.battery + '%');
+      t = parts.join(' \u00b7 ');
+    } else if (s === 'reconnecting') t = 'Reconnecting\u2026';
+    else if (s === 'connecting') t = 'Connecting\u2026';
+    else if (s === 'sleeping') t = 'Asleep \u00b7 tap to wake';
+    else t = S.device ? 'Disconnected \u00b7 tap to reconnect' : 'Tap to connect';
+  }
+  $('statusText').textContent = t;
+}
+
+let toastTimer = null;
+function toast(msg) {
+  const el = $('toast');
+  el.textContent = msg; el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 3500);
+}
+
+const stars = n => n ? '\u2605'.repeat(n) : '';
+const num = v => { const x = parseFloat(v); return isNaN(x) ? null : x; };
+function ratioText(s) {
+  const d = num(s.dose), y = num(s.yield);
+  return d && y ? '1:' + (y / d).toFixed(1) : '';
+}
+function fmtAgo(iso) {
+  const m = Math.round((Date.now() - Date.parse(iso)) / 60000);
+  if (m < 1) return 'just now';
+  if (m < 60) return m + ' min ago';
+  const h = Math.round(m / 60);
+  if (h < 24) return h + ' h ago';
+  return Math.round(h / 24) + ' d ago';
+}
+const fmtWhen = iso => new Date(iso).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+
+/* ---------- History strip ---------- */
+function lastShot() { return history[0] || null; }
+function refShot() {
+  if (S.pinnedId != null) { const p = history.find(h => h.id === S.pinnedId); if (p) return p; }
+  return S.phase === 'running' ? history[0] || null : history[1] || null;
+}
+
+function renderHistory() {
+  const box = $('history');
+  box.textContent = '';
+  if (!history.length) {
+    const e = document.createElement('span'); e.className = 'emptyHist';
+    e.textContent = 'Your shots will appear here. Tap one to compare against it.';
+    box.appendChild(e); return;
+  }
+  history.slice(0, 12).forEach((h, i) => {
+    const b = document.createElement('button');
+    b.className = 'chip' + (S.pinnedId === h.id ? ' pinned' : '') + (i === 0 && S.phase === 'idle' ? ' latest' : '');
+    b.append(h.duration.toFixed(1) + ' s \u00b7 ' + h.peak.toFixed(1) + ' bar');
+    const sm = document.createElement('small');
+    const bits = [];
+    if (ratioText(h)) bits.push(ratioText(h));
+    if (h.rating) bits.push(stars(h.rating));
+    bits.push(S.pinnedId === h.id ? 'pinned' : fmtAgo(h.at));
+    sm.textContent = bits.join(' \u00b7 ');
+    b.appendChild(sm);
+    b.onclick = () => { S.pinnedId = S.pinnedId === h.id ? null : h.id; renderHistory(); };
+    box.appendChild(b);
+  });
+}
+
+/* ---------- Main readouts ---------- */
+function updateTexts() {
+  const run = S.phase === 'running';
+  const last = lastShot();
+  const big = $('big'), lab = $('bigLabel');
+  big.classList.remove('over'); lab.className = '';
+  if (run) {
+    const el = (now() - S.t0) / 1000;
+    const r = cfg.target - el;
+    if (r >= 0) { big.textContent = r.toFixed(1); lab.textContent = 's to ' + cfg.target + ' s target'; }
+    else { big.textContent = '+' + (-r).toFixed(1); big.classList.add('over'); lab.textContent = 's over target'; lab.className = 'over'; }
+    $('vE').textContent = el.toFixed(1) + ' s';
+    $('vPI').textContent = (S.piEnd == null ? el : S.piEnd).toFixed(1) + ' s';
+    $('vPk').textContent = S.peak.toFixed(1) + ' bar';
+  } else if (last) {
+    big.textContent = last.duration.toFixed(1);
+    const d = r1(last.duration - last.target);
+    lab.textContent = 'last shot \u00b7 ' + (d > 0 ? '+' : d < 0 ? '\u2212' : '\u00b1') + Math.abs(d).toFixed(1) + ' s vs ' + last.target + ' s target';
+    if (Math.abs(d) <= 2) lab.className = 'good';
+    $('vE').textContent = last.duration.toFixed(1) + ' s';
+    $('vPI').textContent = last.pi.toFixed(1) + ' s';
+    $('vPk').textContent = last.peak.toFixed(1) + ' bar';
+  } else {
+    big.textContent = String(cfg.target);
+    lab.textContent = 'ready \u00b7 counts down from your target';
+    $('vE').textContent = '\u2013'; $('vPI').textContent = '\u2013'; $('vPk').textContent = '\u2013';
+  }
+  const nb = $('notesBtn');
+  const showNotes = !run && !!last;
+  if (nb.hidden === showNotes) nb.hidden = !showNotes;
+  if (showNotes) nb.textContent = (last.notes || last.rating || last.yield) ? 'Edit notes' : 'Add notes';
+  $('vP').textContent = isNaN(S.pressure) ? '\u2013' : S.pressure.toFixed(1) + ' bar';
+  $('tVal').textContent = cfg.target + ' s';
+}
+
+/* ---------- Graph ---------- */
+const cv = $('graph');
+function drawGraph() {
+  const W = cv.clientWidth, H = cv.clientHeight;
+  if (!W || !H) return;
+  const dpr = window.devicePixelRatio || 1;
+  if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) {
+    cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+  }
+  const ctx = cv.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+
+  const run = S.phase === 'running';
+  const elapsed = run ? (now() - S.t0) / 1000 : 0;
+  const main = run ? S.trace : (lastShot() ? lastShot().trace : []);
+  const ref = refShot();
+  const mainEnd = run ? elapsed : (lastShot() ? lastShot().duration : 0);
+  const longest = Math.max(mainEnd, ref ? ref.duration : 0, cfg.target);
+  const tMax = Math.max(cfg.graphLen, Math.ceil((longest + 3) / 5) * 5);
+  const pMax = cfg.pMax;
+
+  const padL = 46, padR = 18, padT = 34, padB = 34;
+  const gw = W - padL - padR, gh = H - padT - padB;
+  const X = t => padL + Math.min(t, tMax) / tMax * gw;
+  const Y = p => padT + (1 - Math.min(Math.max(p, 0), pMax) / pMax) * gh;
+
+  ctx.font = '13px Roboto, system-ui, sans-serif';
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = '#2c2c2a'; ctx.fillStyle = '#9a988f';
+  ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+  for (let p = 0; p <= pMax; p += 3) {
+    ctx.beginPath(); ctx.moveTo(padL, Y(p) + 0.5); ctx.lineTo(padL + gw, Y(p) + 0.5); ctx.stroke();
+    ctx.fillText(String(p), padL - 8, Y(p));
+  }
+  ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+  const tStep = tMax > 60 ? 20 : 10;
+  for (let t = 0; t <= tMax; t += tStep) {
+    ctx.beginPath(); ctx.moveTo(X(t) + 0.5, padT); ctx.lineTo(X(t) + 0.5, padT + gh); ctx.stroke();
+    ctx.fillText(t === 0 ? '0 s' : String(t), X(t), padT + gh + 8);
+  }
+  ctx.textAlign = 'right'; ctx.textBaseline = 'bottom';
+  ctx.fillText('bar', padL - 8, Y(pMax) - 10);
+  ctx.textBaseline = 'top';
+
+  const piEnd = run ? (S.piEnd == null ? elapsed : S.piEnd) : (lastShot() ? lastShot().pi : 0);
+  if (piEnd > 0 && main.length) {
+    ctx.fillStyle = 'rgba(91,155,213,0.10)';
+    ctx.fillRect(X(0), padT, X(piEnd) - X(0), gh);
+    ctx.fillStyle = '#5b9bd5'; ctx.textAlign = 'left';
+    ctx.fillText('preinfusion ' + piEnd.toFixed(1) + ' s', X(0) + 6, padT + 6);
+  }
+
+  ctx.strokeStyle = '#b4b2a9'; ctx.setLineDash([6, 6]); ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.moveTo(X(cfg.target), padT); ctx.lineTo(X(cfg.target), padT + gh); ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.fillStyle = '#b4b2a9'; ctx.textAlign = 'right';
+  ctx.fillText('target ' + cfg.target + ' s', X(cfg.target) - 6, padT + 6);
+
+  const line = (pts, color, width) => {
+    if (!pts || pts.length < 2) return;
+    ctx.strokeStyle = color; ctx.lineWidth = width; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+    ctx.beginPath();
+    pts.forEach(([t, p], i) => { i ? ctx.lineTo(X(t), Y(p)) : ctx.moveTo(X(t), Y(p)); });
+    ctx.stroke();
+  };
+  if (ref && ref.trace) line(ref.trace, S.pinnedId != null ? '#5b9bd5' : '#5f5e5a', 2);
+  line(main, '#ef9f27', 3.5);
+
+  if (run && main.length) {
+    const [t, p] = main[main.length - 1];
+    ctx.fillStyle = '#ef9f27';
+    ctx.beginPath(); ctx.arc(X(t), Y(p), 6, 0, Math.PI * 2); ctx.fill();
+  }
+  if (!main.length && !(ref && ref.trace)) {
+    ctx.fillStyle = '#5f5e5a'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = '16px Roboto, system-ui, sans-serif';
+    ctx.fillText('Lift the lever to start a shot', padL + gw / 2, padT + gh / 2);
+  }
+}
+
+let lastFrame = 0;
+function frame(ts) {
+  if (ts - lastFrame > 33) { lastFrame = ts; updateTexts(); drawGraph(); }
+  requestAnimationFrame(frame);
+}
+
+/* ---------- Shot log ---------- */
+function openLog() {
+  const n = history.length;
+  const last10 = history.slice(0, 10);
+  const avg = last10.length ? last10.reduce((a, h) => a + h.duration, 0) / last10.length : 0;
+  const within = last10.filter(h => Math.abs(h.duration - h.target) <= 2).length;
+  $('logStats').textContent = n
+    ? n + ' shot' + (n === 1 ? '' : 's') + ' saved \u00b7 last ' + last10.length + ' average ' + avg.toFixed(1) + ' s \u00b7 ' + within + ' of ' + last10.length + ' within 2 s of target'
+    : 'No shots yet. Pull one and it shows up here.';
+  const list = $('logList');
+  list.textContent = '';
+  history.forEach(h => {
+    const b = document.createElement('button');
+    b.className = 'logRow';
+    const when = document.createElement('span'); when.className = 'when'; when.textContent = fmtWhen(h.at);
+    const nums = document.createElement('span'); nums.className = 'nums';
+    nums.textContent = h.duration.toFixed(1) + ' s \u00b7 ' + h.peak.toFixed(1) + ' bar' + (ratioText(h) ? ' \u00b7 ' + ratioText(h) : '');
+    const bean = document.createElement('span'); bean.className = 'bean';
+    bean.textContent = [h.bean, h.grind ? 'grind ' + h.grind : ''].filter(Boolean).join(' \u00b7 ') || '\u00a0';
+    const meta = document.createElement('span'); meta.className = 'meta';
+    if (h.rating) { const st = document.createElement('span'); st.className = 'stars'; st.textContent = stars(h.rating); meta.appendChild(st); }
+    if (h.notes) meta.append((h.rating ? ' \u00b7 ' : '') + (h.notes.length > 28 ? h.notes.slice(0, 28) + '\u2026' : h.notes));
+    b.append(when, nums, bean, meta);
+    b.onclick = () => openShot(h.id);
+    list.appendChild(b);
+  });
+  if (!$('logDlg').open) $('logDlg').showModal();
+}
+
+function openShot(id) {
+  const h = history.find(x => x.id === id);
+  if (!h) return;
+  S.editing = id;
+  $('sdTitle').textContent = fmtWhen(h.at);
+  $('sdSummary').innerHTML = '';
+  const parts = [['', h.duration.toFixed(1) + ' s'], [' \u00b7 peak ', h.peak.toFixed(1) + ' bar'], [' \u00b7 preinfusion ', h.pi.toFixed(1) + ' s'], [' \u00b7 target ', h.target + ' s']];
+  parts.forEach(([lab, val]) => { $('sdSummary').append(lab); const b = document.createElement('b'); b.textContent = val; $('sdSummary').appendChild(b); });
+  $('sdBean').value = h.bean || '';
+  $('sdGrind').value = h.grind || '';
+  $('sdDose').value = h.dose === '' || h.dose == null ? '' : h.dose;
+  $('sdYield').value = h.yield === '' || h.yield == null ? '' : h.yield;
+  $('sdNotes').value = h.notes || '';
+  setRating(h.rating || 0);
+  updateRatio();
+  $('shotDlg').showModal();
+}
+
+function setRating(v) {
+  $('sdRating').dataset.v = v;
+  $('sdRating').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.v <= v && v > 0)));
+}
+function updateRatio() {
+  const r = ratioText({ dose: $('sdDose').value, yield: $('sdYield').value });
+  $('sdRatio').textContent = r ? 'Ratio ' + r : 'Ratio \u2013';
+}
+
+function closeShot(save) {
+  const h = history.find(x => x.id === S.editing);
+  if (h && save) {
+    h.bean = $('sdBean').value.trim();
+    h.grind = $('sdGrind').value.trim();
+    h.dose = $('sdDose').value;
+    h.yield = $('sdYield').value;
+    h.rating = +$('sdRating').dataset.v || 0;
+    h.notes = $('sdNotes').value.trim();
+    saveHistory();
+    cfg.lastBean = h.bean; cfg.lastGrind = h.grind; cfg.lastDose = h.dose; saveCfg();
+  }
+  S.editing = null;
+  if ($('shotDlg').open) $('shotDlg').close();
+  renderHistory();
+  if ($('logDlg').open) openLog();
+}
+
+function deleteShot() {
+  const id = S.editing;
+  if (!id || !confirm('Delete this shot?')) return;
+  history = history.filter(h => h.id !== id);
+  if (S.pinnedId === id) S.pinnedId = null;
+  saveHistory();
+  S.editing = null;
+  $('shotDlg').close();
+  renderHistory();
+  if ($('logDlg').open) openLog();
+}
+
+/* ---------- Backup, restore, export ---------- */
+function download(name, text, type) {
+  const blob = new Blob([text], { type });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+const stamp = () => new Date().toISOString().slice(0, 10);
+
+function backup() {
+  download('shot-timer-backup-' + stamp() + '.json',
+    JSON.stringify({ app: 'shot-timer', version: 1, exported: new Date().toISOString(), settings: cfg, shots: history }), 'application/json');
+  toast('Backup saved to Downloads');
+}
+
+function restore(file) {
+  const rd = new FileReader();
+  rd.onload = () => {
+    let data;
+    try { data = JSON.parse(rd.result); } catch (e) { toast('That file is not a shot timer backup'); return; }
+    const shots = Array.isArray(data) ? data : data && data.shots;
+    if (!Array.isArray(shots)) { toast('That file is not a shot timer backup'); return; }
+    const valid = shots.filter(s => s && typeof s.id === 'number' && typeof s.duration === 'number' && typeof s.at === 'string');
+    const have = new Set(history.map(h => h.id));
+    const added = valid.filter(s => !have.has(s.id));
+    history = history.concat(added).sort((a, b) => b.id - a.id).slice(0, MAX_SHOTS);
+    saveHistory();
+    renderHistory();
+    toast('Restored ' + added.length + ' shot' + (added.length === 1 ? '' : 's') + (valid.length > added.length ? ' (' + (valid.length - added.length) + ' already here)' : ''));
+    updateStorageInfo();
+  };
+  rd.readAsText(file);
+}
+
+function csvCell(v) {
+  const s = v == null ? '' : String(v);
+  return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+}
+function exportCSV() {
+  const head = ['time', 'duration_s', 'peak_bar', 'preinfusion_s', 'target_s', 'beans', 'grind', 'dose_g', 'yield_g', 'ratio', 'rating', 'notes'];
+  const rows = history.map(h => [h.at, h.duration, h.peak, h.pi, h.target, h.bean, h.grind, h.dose, h.yield, ratioText(h), h.rating || '', h.notes]);
+  download('espresso-shots-' + stamp() + '.csv', [head].concat(rows).map(r => r.map(csvCell).join(',')).join('\n'), 'text/csv');
+  toast('CSV saved to Downloads');
+}
+
+async function updateStorageInfo() {
+  let persisted = null, usage = '';
+  try { if (navigator.storage && navigator.storage.persisted) persisted = await navigator.storage.persisted(); } catch (e) {}
+  try { usage = (new Blob([localStorage.getItem('st.history') || '']).size / 1024).toFixed(0) + ' KB'; } catch (e) {}
+  $('storageInfo').textContent = history.length + ' shot' + (history.length === 1 ? '' : 's') + ' saved on this tablet (' + usage + ', keeps the newest ' + MAX_SHOTS + '). ' +
+    (persisted === true ? 'Chrome has marked this storage as permanent.' : 'Back up now and then: clearing Chrome\u2019s site data erases the log.');
+}
+
+/* ---------- Settings dialog ---------- */
+const NUM_KEYS = ['target', 'graphLen', 'pMax', 'startBar', 'startHoldMs', 'stopBar', 'stopHoldMs', 'piBar', 'flushMinS', 'flushPeakBar', 'idleMin'];
+function openSettings() {
+  NUM_KEYS.forEach(k => { $('c_' + k).value = cfg[k]; });
+  $('c_showAll').checked = cfg.showAll;
+  $('c_demo').checked = cfg.demo;
+  updateDiag(); updateStorageInfo();
+  $('settings').showModal();
+}
+function readSettings() {
+  NUM_KEYS.forEach(k => { const v = parseFloat($('c_' + k).value); if (!isNaN(v)) cfg[k] = v; });
+  if (cfg.stopBar >= cfg.startBar) cfg.stopBar = r1(cfg.startBar * 0.6);
+  cfg.showAll = $('c_showAll').checked;
+  const wasDemo = cfg.demo;
+  cfg.demo = $('c_demo').checked;
+  saveCfg();
+  applyDemo(wasDemo);
+}
+function applyDemo(wasDemo) {
+  document.body.classList.toggle('demo', cfg.demo);
+  if (cfg.demo && !wasDemo) { if (S.connected && !demo.timer) disconnect(false); startDemo(); }
+  if (!cfg.demo && wasDemo) stopDemo();
+}
+function updateDiag() {
+  const d = $('diag'); if (!d) return;
+  d.textContent =
+    'Packets: ' + S.pktRate + ' per second\n' +
+    'Last packet: ' + (S.lastHex || 'none yet') + '\n' +
+    'Pressure: ' + (isNaN(S.pressure) ? 'n/a' : S.pressure.toFixed(2) + ' bar') +
+    '   Battery: ' + (isNaN(S.battery) ? 'n/a' : S.battery + '%') + '\n' +
+    'Web Bluetooth: ' + (navigator.bluetooth ? 'available' : 'not available') +
+    '   Secure page: ' + (window.isSecureContext ? 'yes' : 'no');
+}
+
+/* ---------- Screen wake ---------- */
+let wakeLock = null;
+async function keepAwake() {
+  try {
+    if ('wakeLock' in navigator && document.visibilityState === 'visible' && !wakeLock) {
+      wakeLock = await navigator.wakeLock.request('screen');
+      wakeLock.addEventListener('release', () => { wakeLock = null; });
+    }
+  } catch (e) {}
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') keepAwake(); });
+
+/* ---------- Wire up ---------- */
+$('status').onclick = () => {
+  if (cfg.demo) return;
+  if (S.connected) { openSettings(); return; }
+  if (S.device) reconnectKnown(); else connectNew();
+};
+$('setBtn').onclick = openSettings;
+$('closeSet').onclick = () => { readSettings(); $('settings').close(); };
+$('settings').addEventListener('cancel', () => readSettings());
+$('logBtn').onclick = openLog;
+$('closeLog').onclick = () => $('logDlg').close();
+$('notesBtn').onclick = () => { if (lastShot()) openShot(lastShot().id); };
+$('sdDone').onclick = () => closeShot(true);
+$('shotDlg').addEventListener('cancel', e => { e.preventDefault(); closeShot(true); });
+$('sdDose').addEventListener('input', updateRatio);
+$('sdYield').addEventListener('input', updateRatio);
+$('sdRating').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const v = +b.dataset.v;
+  setRating(+$('sdRating').dataset.v === v ? 0 : v);
+});
+$('sdCompare').onclick = () => {
+  const id = S.editing;
+  closeShot(true);
+  S.pinnedId = id;
+  if ($('logDlg').open) $('logDlg').close();
+  renderHistory();
+};
+$('sdDelete').onclick = deleteShot;
+$('fsBtn').onclick = async () => {
+  try {
+    if (document.fullscreenElement) await document.exitFullscreen();
+    else { await document.documentElement.requestFullscreen(); try { await screen.orientation.lock('landscape'); } catch (e) {} }
+  } catch (e) {}
+};
+document.addEventListener('fullscreenchange', () => { $('fsBtn').textContent = document.fullscreenElement ? 'Exit full screen' : 'Full screen'; });
+$('tMinus').onclick = () => { cfg.target = Math.max(5, cfg.target - 1); saveCfg(); };
+$('tPlus').onclick = () => { cfg.target = Math.min(120, cfg.target + 1); saveCfg(); };
+$('demoShot').onclick = () => demoShot(false);
+$('demoFlush').onclick = () => demoShot(true);
+$('disconnectBtn').onclick = () => { if (cfg.demo) return; disconnect(false); };
+$('forgetBtn').onclick = async () => {
+  await disconnect(false);
+  try { if (S.device && S.device.forget) await S.device.forget(); } catch (e) {}
+  S.device = null; store.set('st.deviceId', null); setStatus('disconnected'); toast('Device forgotten');
+};
+$('backupBtn').onclick = backup;
+$('restoreBtn').onclick = () => $('restoreFile').click();
+$('restoreFile').onchange = e => { const f = e.target.files[0]; if (f) restore(f); e.target.value = ''; };
+$('exportBtn').onclick = exportCSV;
+$('clearBtn').onclick = () => {
+  if (!confirm('Delete all ' + history.length + ' saved shots on this tablet? Back up first if you want to keep them.')) return;
+  history = []; S.pinnedId = null; saveHistory(); renderHistory(); updateStorageInfo();
+};
+document.addEventListener('pointerdown', keepAwake, { once: true });
+window.addEventListener('pagehide', () => { if (S.connected && !cfg.demo) sendCmd(CMD_STOP); });
+
+if ('serviceWorker' in navigator && window.isSecureContext && location.protocol !== 'file:') {
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+
+document.body.classList.toggle('demo', cfg.demo);
+renderHistory();
+setStatus('disconnected');
+if (cfg.demo) startDemo(); else restoreDevice();
+keepAwake();
+requestAnimationFrame(frame);
+setInterval(renderHistory, 60000);
+</script>
+</body>
+</html>
